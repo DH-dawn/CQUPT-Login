@@ -2,9 +2,20 @@
 
 [返回项目说明](../README.md)
 
-这里的“请求头样例”主要指 `User-Agent`，不是某台设备完整的认证抓包。请尽量替换为自己设备上、实际发起校园网认证的浏览器所发送的值，先在电脑上的 Python 脚本中测试，再同步到路由器 Shell 脚本。
+本文列出 `User-Agent`（UA）示例和[替换步骤](#在脚本中如何替换)。建议先用自己浏览器登录时的 UA 在电脑上验证，再将同一值填入路由器的 Shell 脚本。
 
-**以下样例未逐台设备验证校园网认证结果。** 小米 6、10 的条目是带机型字段的构造样例；小米 17、OPPO A5 使用通用 Android 格式；iPhone 样例来自 WebKit 公布的浏览器格式。示例浏览器版本用于展示格式，不表示当前最新版本。
+## v3.0 的请求头变化
+
+| 对比项 | v2.0 | v3.0 |
+| --- | --- | --- |
+| 设备选择 | 由脚本所在目录决定 | 在同一份脚本中用 `DEVICE` 切换 |
+| HTTP 请求头 | 携带 `User-Agent`，电脑端 Shell 的 wget 使用通用值 | Python、curl 和 wget 各自使用本脚本选中的 `PC_UA` 或 `MOBILE_UA` |
+| 查询参数 | 没有 `user_agent` | 同一 UA 经编码后写入 `user_agent` |
+| `Referer` | 电脑端指向 `:801/eportal/extern/11/ip/2/`。手机端 Python 使用首页，Shell 使用带 `:801` 的首页 | 两端均使用 `http://192.168.200.2/`，与登录接口的 `803` 端口分开 |
+
+复制 UA 时，请从浏览器的 **请求标头** 中复制 `User-Agent` 的值。不要复制 URL 中的十六进制 `user_agent`，脚本会自动完成编码。[完整请求对照](../CHANGELOG.md#请求参数对照)列出了其他参数。
+
+下方的浏览器字符串用于展示格式，未逐台验证校园网认证结果。小米 6、10 的条目为构造样例，小米 17、OPPO A5 使用通用 Android 格式，iPhone 样例来自 WebKit 公布的浏览器格式。
 
 ## 先了解 UA 中的设备信息
 
@@ -48,9 +59,9 @@ Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome
 Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1
 ```
 
-### 小米 8：原脚本自带样例
+### 小米 8（Shell 默认示例）
 
-当前手机端 Shell 的 `MOBILE_UA` 仍使用下面的字符串；手机端 Python 已使用小米 6 字段，两者并不完全相同。本条记录 Shell 配置示例，部署时请以对应脚本中的实际值为准：
+Shell 的 `MOBILE_UA` 使用下方的小米 8 示例。Python 的默认值含小米 6 机型字段。若要在路由器上复现电脑测试时的请求，请将验证过的 UA 原样同步到 Shell。
 
 ```text
 Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216
@@ -66,7 +77,7 @@ Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/5
 Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36
 ```
 
-### Windows 10 / Windows 11：Edge，原电脑端脚本样例
+### Windows 10 / Windows 11（两份脚本的默认 Edge 示例）
 
 ```text
 Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0
@@ -111,9 +122,7 @@ DEVICE='mobile'
 MOBILE_UA="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
 ```
 
-两份脚本都会将已选的 UA 用于 HTTP 请求头与 `user_agent` 参数。Shell 的 curl 和 wget 使用同一配置。账号前缀、`terminal_type`、`mac_type` 由 `DEVICE` 决定，单独编辑 UA 不会改变这三个字段。
-
-两份脚本的 Referer 均为 `http://192.168.200.2/`。认证接口使用 803 端口，Referer 保留认证首页地址。
+`DEVICE` 同时决定账号前缀、`terminal_type`、`mac_type` 和使用哪一条 UA。单独替换 UA 字符串不会改变设备参数。具体取值见 [设备配置表](../README.md#选择认证设备)。
 
 ## 获取自己的真实认证请求
 
@@ -123,6 +132,4 @@ MOBILE_UA="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Ge
 4. 手机可使用设备支持的远程调试或抓包方式，查看自己设备发出的认证请求。浏览器控制台中的 `navigator.userAgent` 可辅助查看当前浏览器 UA，但最终以实际认证请求为准。
 5. 将相关值写入电脑测试脚本，确认能正常认证和访问外网后，再更新路由器上的 Shell 配置。
 
-如愿意向项目补充样例，请注明设备、系统、浏览器及版本，以及认证是否成功。分享前隐藏账号、密码等个人信息。
-
-请勿分享完整请求 URL、Cookie、账号或密码，即使字段已经编码。
+分享示例时，请注明设备、系统、浏览器版本及认证结果。请勿分享完整请求 URL、Cookie、账号或密码，即使字段已经编码。
