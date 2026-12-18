@@ -1,132 +1,199 @@
 #!/bin/sh
-# CQUPT eportal 校园网自动认证 - ImmortalWrt / OpenWrt (BusyBox ash) 版本
-# 【手机端认证版】手机端 UA + 已在线状态兼容
-# 用法: chmod +x /root/cqupt_login.sh && /root/cqupt_login.sh
-# 常驻: 放到 crontab 每分钟跑一次, 脚本自带防重复 + 掉线重连
+# CQUPT-Login 3.0 · 手机端 · ImmortalWrt / OpenWrt
+# 每次只运行一次。先手动测试，确认成功后再添加每分钟一次的计划任务。
+# 离线自检：sh /root/cqupt_login.sh --self-test
 
 # ==================== 配置区 ====================
-USERNAME="7654321"
-PASSWORD="12345678" # 密码
-# 运营商选择：移动填 "cmcc"；电信填 "telecom"；联通填 "unicom"（手机端固定拼接为 ,1,账号@运营商）
-OPERATOR="unicom"
-BASE_URL="http://192.168.200.2:801"
-LOGIN_PATH="/eportal/"
-CHECK_URL="http://www.baidu.com"
-LOG_FILE="/tmp/cqupt_login.log"
-LOCK_FILE="/tmp/cqupt_login.lock"
-STATE_FILE="/tmp/cqupt_authed"
+USERNAME=''     # 只填账号，不加前缀或运营商后缀
+PASSWORD=''     # 填自己的密码，保留单引号
+# 运营商选择：移动填 cmcc，电信填 telecom，联通填 unicom
+OPERATOR='telecom'
+MOBILE_UA="Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
+# 以下两项取自 两端的 4.5.2 认证页面，学校更新页面后可能需要同步调整。
+PROGRAM_INDEX='Tvt7Vv1796660704'
+PAGE_INDEX='KnmIJs1796660758'
 # ================================================
 
-# 小米8 移动端 User-Agent
-MOBILE_UA="Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
+umask 077
+export LC_ALL=C
+HOST=192.168.200.2
+PORTAL="http://$HOST:803/eportal/portal"
+REFERER="http://$HOST/"
+LOG_FILE=/tmp/cqupt_login.log
+LOCK_DIR=/tmp/cqupt_login.v3.lock
+CHECK_URL=http://www.msftconnecttest.com/connecttest.txt
+unset http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY
 
 log() {
-    echo "$(date '+%Y-%m-%d %H:%M:%S') $1" | tee -a "$LOG_FILE"
+    if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE")" -gt 65536 ]; then
+        mv -f "$LOG_FILE" "$LOG_FILE.old"
+    fi
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" | tee -a "$LOG_FILE"
 }
 
-# 校验运营商配置，避免拼接无效认证账号
-case "$OPERATOR" in
-    cmcc|telecom|unicom) ;;
-    *) log '🚫 运营商配置无效，请将 OPERATOR 设置为 "cmcc"、"telecom" 或 "unicom"'; exit 1 ;;
-esac
+fail() {
+    log "$1"
+    exit 1
+}
 
-# 防止 crontab 并发重复运行
-if [ -f "$LOCK_FILE" ]; then
-    PID=$(cat "$LOCK_FILE" 2>/dev/null)
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+# 一次 awk 处理所有字段，兼容没有 base64、xxd 或 awk xor() 的固件。
+# 账号、密码从标准输入读取。不要开启 sh -x 或打印完整请求。
+build_query() {
+    printf '%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" | awk '
+    function bxor(a,b,    n,p) {
+        n=0
+        for (p=1; a || b; p*=2) {
+            if (a%2 != b%2) n+=p
+            a=int(a/2); b=int(b/2)
+        }
+        return n
+    }
+    function b64(s,    i,n,x,y,z,out) {
+        n=length(s)
+        for (i=1; i<=n; i+=3) {
+            x=ord[substr(s,i,1)]
+            y=ord[substr(s,i+1,1)]+0
+            z=ord[substr(s,i+2,1)]+0
+            out=out substr(abc,1+int(x/4),1) substr(abc,1+(x%4)*16+int(y/16),1)
+            out=out (i+1<=n ? substr(abc,1+(y%16)*4+int(z/64),1) : "=")
+            out=out (i+2<=n ? substr(abc,1+z%64,1) : "=")
+        }
+        return out
+    }
+    function enc(s,    i,out) {
+        for (i=1; i<=length(s); i++) out=out hex[substr(s,i,1)]
+        return out
+    }
+    BEGIN {
+        abc="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        for (i=1; i<256; i++) ord[sprintf("%c",i)]=i
+    }
+    { a[NR]=$0 }
+    END {
+        if (NR!=7 || a[1]=="" || a[2]=="") exit 1
+        ip=a[3]; key=0
+        for (i=1; i<=length(ip); i++) key=bxor(key,ord[substr(ip,i,1)])
+        for (c in ord) hex[c]=sprintf("%02x",bxor(ord[c],key))
+        printf "callback=%s&login_method=%s&is_base64encode=%s",enc("dr1003"),enc("1"),enc("1")
+        printf "&user_account=%s&user_password=%s",enc(b64(a[1])),enc(b64(a[2]))
+        printf "&wlan_user_ip=%s&wlan_user_ipv6=&wlan_user_mac=%s",enc(ip),enc("000000000000")
+        printf "&wlan_vlan_id=%s&wlan_ac_ip=&wlan_ac_name=&authex_enable=",enc("0")
+        printf "&jsVersion=%s&uuid=&terminal_type=%s&lang=%s",enc("4.5.2"),enc("2"),enc("zh-cn")
+        printf "&user_agent=%s&enable_r3=%s&mac_type=%s&rcn=",enc(a[4]),enc("0"),enc("1")
+        printf "&operate=%s&business_type=%s",enc("portal_login"),enc("1")
+        printf "&program_index=%s&page_index=%s&encrypt=1&v=%s&lang=zh\n",enc(a[5]),enc(a[6]),a[7]
+    }'
+}
+
+# 只接受预期回调中的明确成功值，避免把 HTML 错误页和 result=10 误判成成功。
+portal_success() {
+    printf '%s\n' "$1" | grep -Eq '^[[:space:]]*dr1003\([[:space:]]*\{[[:space:]]*([^{}]*,[[:space:]]*)?"result"[[:space:]]*:[[:space:]]*("1"|1)[[:space:]]*(,[^{}]*)?\}[[:space:]]*\)[[:space:]]*;?[[:space:]]*$'
+}
+
+if [ "${1:-}" = --self-test ]; then
+    sample=$(build_query ',1,demo@telecom' 'abc' '10.0.100.107' 'Test' 'demo' 'demo' 1234) || exit 1
+    case "$sample" in
+        callback=7c6a2928282b\&login_method=29\&is_base64encode=29'&user_account=545c5d6b425f4e6c7a285a28424f6074412a216c&user_password=414f5272&'*'&jsVersion=2c362d362a&uuid=&terminal_type=2a&'*'&mac_type=29&'*) ;;
+        *) echo '自检失败：参数编码异常'; exit 1 ;;
+    esac
+    if portal_success 'dr1003({"result":1,"msg":"OK"})' &&
+       portal_success 'dr1003({"result":"1"})' &&
+       ! portal_success 'dr1003({"result":10})' &&
+       ! portal_success '<html>error</html>'; then
+        echo '离线自检通过，未发出网络请求。'
         exit 0
     fi
-fi
-echo $$ > "$LOCK_FILE"
-trap 'rm -f "$LOCK_FILE"' EXIT INT TERM
-
-# 1. 获取本机IP (路由/中继模式下取 br-lan 以外、能通 192.168.200.2 的源IP)
-get_local_ip() {
-    ip route get 192.168.200.2 2>/dev/null | grep -oE 'src [0-9.]+' | awk '{print $2}' | head -n1
-}
-
-# 2. 网络检测: curl 优先, wget 回退
-check_network() {
-    if command -v curl >/dev/null 2>&1; then
-        curl -s -m 5 -o /dev/null -w "%{http_code}" "$CHECK_URL" 2>/dev/null | grep -q "200" && return 0
-    else
-        wget -q -T 5 -O /dev/null "$CHECK_URL" 2>/dev/null && return 0
-    fi
-    return 1
-}
-
-# 3. 登录
-do_login() {
-    IP="$1"
-    USER_ACCOUNT=",1,${USERNAME}@${OPERATOR}"
-    # BusyBox 随机 v 值 (10~9999)
-    V=$(( RANDOM % 9990 + 10 ))
-    if [ -z "$V" ] || [ "$V" -lt 10 ]; then
-        V=$(( ($(date +%s%N 2>/dev/null || date +%s) + $$) % 9990 + 10 ))
-    fi
-
-    URL="${BASE_URL}${LOGIN_PATH}?c=Portal&a=login&callback=dr1003&login_method=1&user_account=${USER_ACCOUNT}&user_password=${PASSWORD}&wlan_user_ip=${IP}&wlan_user_ipv6=&wlan_user_mac=000000000000&wlan_ac_ip=&wlan_ac_name=&jsVersion=3.3.3&v=${V}"
-
-    log "📤 发起认证 | IP=${IP} v=${V}"
-
-    if command -v curl >/dev/null 2>&1; then
-        RESP=$(curl -s -m 8 \
-            -A "$MOBILE_UA" \
-            -e "${BASE_URL}/" \
-            "$URL" 2>/dev/null)
-    else
-        RESP=$(wget -q -T 8 -O - \
-            --header="Referer: ${BASE_URL}/" \
-            --header="User-Agent: $MOBILE_UA" \
-            "$URL" 2>/dev/null)
-    fi
-
-    log "📥 响应: $(echo "$RESP" | cut -c1-300)"
-
-    # ✅ 成功: result=1 / 包含"成功" / 包含"已登录"
-    if echo "$RESP" | grep -qE '"result" *: *"1"|"result" *: *1|"成功"|"已登录"'; then
-        log "✅✅✅ 认证成功"
-        echo 1 > "$STATE_FILE"
-        return 0
-    # ✅ 已在线: result=0 且 msg 为空 (Python版修复的核心逻辑)
-    elif echo "$RESP" | grep -qE '"result" *: *0' && ! echo "$RESP" | grep -qE '"msg" *: *"[^"]+"'; then
-        log "ℹ️ 已在线, 无需重复认证 (result=0)"
-        echo 1 > "$STATE_FILE"
-        return 0
-    # 兼容旧版 ret_code=2 已在线状态
-    elif echo "$RESP" | grep -qE '"ret_code" *: *2'; then
-        log "ℹ️ 已在线, 无需重复认证 (ret_code=2)"
-        echo 1 > "$STATE_FILE"
-        return 0
-    else
-        log "❌ 认证失败"
-        rm -f "$STATE_FILE"
-        return 1
-    fi
-}
-
-# ================= 主流程 (单次运行, 靠 crontab 循环) =================
-if check_network; then
-    if [ -f "$STATE_FILE" ]; then
-        # 网络通且之前已认证 -> 静默退出, 不打日志刷屏
-        exit 0
-    fi
-    log "🟡 网络已通但未认证, 尝试登录..."
-    IP=$(get_local_ip)
-else
-    log "🔴 网络断开, 准备重新认证..."
-    rm -f "$STATE_FILE"
-    IP=$(get_local_ip)
-fi
-
-if [ -z "$IP" ]; then
-    log "🚫 获取本机IP失败"
+    echo '自检失败：响应判断异常'
     exit 1
 fi
 
-case "$IP" in
-    127.*) log "🚫 IP预检失败: $IP"; exit 1 ;;
+case "${1:-}" in
+    ''|--login) ;;
+    *) echo '用法: cqupt_login.sh [--self-test|--login]'; exit 2 ;;
+esac
+case "$OPERATOR" in
+    cmcc|telecom|unicom) ;;
+    *) fail '运营商配置无效，请填写 cmcc、telecom 或 unicom。' ;;
+esac
+[ -n "$USERNAME" ] && [ -n "$PASSWORD" ] || fail '请先填写 USERNAME 和 PASSWORD。'
+case "$USERNAME" in
+    *,*|*@*) fail 'USERNAME 只填账号，脚本会自动拼接前缀和运营商。' ;;
 esac
 
-log "🌐 本机IP: $IP"
-do_login "$IP"
+if command -v curl >/dev/null 2>&1; then
+    CLIENT=curl
+elif command -v wget >/dev/null 2>&1; then
+    CLIENT=wget
+else
+    fail '未找到 curl 或 wget。'
+fi
+
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    [ -s "$LOCK_DIR/pid" ] || { sleep 1; [ -s "$LOCK_DIR/pid" ] || fail "锁目录缺少 PID，请核实 $LOCK_DIR。"; }
+    read -r pid < "$LOCK_DIR/pid" || exit 0
+    case "$pid" in ''|*[!0-9]*) exit 1 ;; esac
+    kill -0 "$pid" 2>/dev/null && exit 0
+    rm -f "$LOCK_DIR/pid"
+    rmdir "$LOCK_DIR" 2>/dev/null && mkdir "$LOCK_DIR" 2>/dev/null || exit 0
+fi
+trap 'rm -f "$LOCK_DIR/pid"; rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+trap 'exit 1' HUP INT TERM
+echo "$$" > "$LOCK_DIR/pid" || exit 1
+
+# 检查预期正文，避免把返回 HTTP 200 的校园网登录页当作外网已通。
+online() {
+    if [ "$CLIENT" = curl ]; then
+        body=$(curl -q -fs -m 5 "$CHECK_URL" 2>/dev/null) || return 1
+    else
+        body=$(wget -q -T 5 -O - "$CHECK_URL" 2>/dev/null) || return 1
+    fi
+    [ "$body" = 'Microsoft Connect Test' ]
+}
+
+if [ "${1:-}" != --login ] && online; then
+    [ -t 1 ] && echo '外网已通，跳过认证。'
+    exit 0
+fi
+
+IP=$(ip route get "$HOST" 2>/dev/null | awk '
+    {for (i=1;i<NF;i++) if ($i=="src") {print $(i+1); exit}}')
+case "$IP" in
+    ''|0.*|127.*|*[!0-9.]*) fail '无法获得校园网出口 IPv4，请检查 WAN 和 ip route get 192.168.200.2。' ;;
+esac
+V=$(( ($(date +%s) + $$) % 9990 + 10 ))
+QUERY=$(build_query ",1,${USERNAME}@${OPERATOR}" "$PASSWORD" "$IP" "$MOBILE_UA" "$PROGRAM_INDEX" "$PAGE_INDEX" "$V") ||
+    fail '参数生成失败，请检查配置是否含换行，并运行 --self-test。'
+
+log "正在发起手机端认证（$CLIENT，端口 803）"
+if [ "$CLIENT" = curl ]; then
+    # URL 从标准输入送入 curl，不把认证参数放入 curl 命令行。
+    result=$(printf 'url = "%s/login?%s"\n' "$PORTAL" "$QUERY" |
+        curl -q -s -m 10 -A "$MOBILE_UA" -e "$REFERER" -H 'Accept-Encoding: identity' \
+             -w '\n%{http_code}' -K - 2>/dev/null) || fail "curl 请求失败，退出码 $?。"
+    code=$(printf '%s\n' "$result" | tail -n 1)
+    [ "$code" = 200 ] || fail "认证接口返回 HTTP $code。"
+    RESP=${result%$code}
+else
+    RESP=$(wget -q -T 10 -O - -U "$MOBILE_UA" --header="Referer: $REFERER" \
+        --header='Accept-Encoding: identity' "$PORTAL/login?$QUERY" 2>/dev/null) ||
+        fail "wget 请求失败，退出码 $?。"
+fi
+
+if portal_success "$RESP"; then
+    log 'Portal 认证成功（result=1）。'
+    sleep 2
+    online || log '认证已通过，但外网检测暂未通过，请用浏览器确认。'
+    exit 0
+fi
+case "$RESP" in
+    *dr1003\(*)
+        if online; then
+            log 'Portal 未返回成功，但外网已通。'
+            exit 0
+        fi
+        rc=$(printf '%s\n' "$RESP" | sed -n 's/.*"result"[[:space:]]*:[[:space:]]*"*\([-0-9][0-9]*\).*/\1/p' | head -n 1)
+        fail "认证未通过（result=${rc:-未知}），请核对账号、密码、运营商及页面配置。" ;;
+    *'<html'*|*'<!DOCTYPE'*) fail '认证接口返回 HTML，请核对校园网认证页面和端口。' ;;
+    '') fail '认证接口返回空响应。' ;;
+    *) fail '未识别的认证响应，请核对当前页面的回调格式。' ;;
+esac

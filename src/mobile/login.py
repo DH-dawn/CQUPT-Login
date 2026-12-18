@@ -1,143 +1,167 @@
-import requests
+"""CQUPT-Login 3.0 · 手机端。电脑测试用，--self-test 不访问网络。"""
+import argparse
+import base64
+import ipaddress
+import json
+import logging
 import re
 import socket
 import time
-import logging
-import sys
-import json
+from functools import reduce
+from operator import xor
+
+import requests
 
 # ==================== 配置区 ====================
-USERNAME = "7654321"   # 统一认证码
-PASSWORD = "12345678" # 密码
-# 运营商选择：移动填 "cmcc"；电信填 "telecom"；联通填 "unicom"（手机端固定拼接为 ,1,账号@运营商）
+USERNAME = ""  # 只填账号
+PASSWORD = ""
+# 运营商选择：移动填 cmcc，电信填 telecom，联通填 unicom
 OPERATOR = "telecom"
-AUTH_URL = "http://192.168.200.2:801/eportal/"
-KEEP_ALIVE_INTERVAL = 60    # 正常在线时的心跳间隔（秒）
-RETRY_INTERVAL = 5          # 断网或认证失败时的重试间隔（秒）
-TEST_URL = "http://www.baidu.com"
+MOBILE_UA = "Mozilla/5.0 (Linux; Android 9; zh-cn; MI 6 Build/PKQ1.190118.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
+# 认证页面更新后，请核对这两个标识。
+PROGRAM_INDEX = "Tvt7Vv1796660704"
+PAGE_INDEX = "KnmIJs1796660758"
+KEEP_ALIVE_INTERVAL = 60
+RETRY_INTERVAL = 5
 # ================================================
 
-# 固定使用 INFO 级别输出日志
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+HOST = "192.168.200.2"
+AUTH_URL = f"http://{HOST}:803/eportal/portal/login"
+TEST_URL = "http://www.msftconnecttest.com/connecttest.txt"
 logger = logging.getLogger(__name__)
-
-MOBILE_UA = ("Mozilla/5.0 (Linux; Android 9; zh-cn; MI 6 Build/PKQ1.190118.001) "
-             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
-             "Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216")
 
 
 def get_local_ip():
-    """自动获取当前的内网 IP"""
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("192.168.200.2", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except Exception as e:
-        logger.error(f"无法获取本机 IP，请确保已连接校园网: {e}")
-        return None
+    """从到认证服务器的路由选择本机 IPv4。"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect((HOST, 803))
+        address = ipaddress.IPv4Address(sock.getsockname()[0])
+    if address.is_loopback or address.is_unspecified:
+        raise OSError("无有效校园网出口")
+    return str(address)
 
 
-def check_internet():
-    """使用百度检测外网连通性"""
+def build_params(ip, username, password, operator, ua, v):
+    """保留字段顺序、空字段以及两处 lang。"""
+    key = reduce(xor, ip.encode("ascii"), 0)
+
+    def encode(value):
+        return bytes(byte ^ key for byte in value.encode("utf-8")).hex()
+
+    def b64(value):
+        return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+    fields = [
+        ("callback", "dr1003"), ("login_method", "1"), ("is_base64encode", "1"),
+        ("user_account", b64(f",1,{username}@{operator}")),
+        ("user_password", b64(password)), ("wlan_user_ip", ip),
+        ("wlan_user_ipv6", ""), ("wlan_user_mac", "000000000000"),
+        ("wlan_vlan_id", "0"), ("wlan_ac_ip", ""), ("wlan_ac_name", ""),
+        ("authex_enable", ""), ("jsVersion", "4.5.2"), ("uuid", ""),
+        ("terminal_type", "2"), ("lang", "zh-cn"), ("user_agent", ua),
+        ("enable_r3", "0"), ("mac_type", "1"), ("rcn", ""),
+        ("operate", "portal_login"), ("business_type", "1"),
+        ("program_index", PROGRAM_INDEX), ("page_index", PAGE_INDEX),
+    ]
+    params = [(name, encode(value)) for name, value in fields]
+    return params + [("encrypt", "1"), ("v", str(v)), ("lang", "zh")]
+
+
+def portal_success(body):
+    match = re.fullmatch(r"\s*dr1003\(\s*(\{.*\})\s*\)\s*;?\s*", body, re.S)
+    if not match:
+        return False
     try:
-        resp = requests.get(TEST_URL, timeout=3, allow_redirects=True)
-        return resp.status_code == 200
-    except Exception:
+        data = json.loads(match[1])
+    except ValueError:
+        return False
+    return str(data.get("result")) == "1"
+
+
+def online(session):
+    try:
+        response = session.get(TEST_URL, timeout=5, allow_redirects=False)
+        return response.status_code == 200 and response.content.rstrip(b"\r\n") == b"Microsoft Connect Test"
+    except requests.RequestException:
         return False
 
 
-def authenticate():
+def authenticate(session):
+    try:
+        ip = get_local_ip()
+        v = int(time.time() * 1000) % 10000
+        params = build_params(ip, USERNAME, PASSWORD, OPERATOR, MOBILE_UA, v)
+        headers = {"User-Agent": MOBILE_UA, "Referer": f"http://{HOST}/"}
+        logger.info("正在发起手机端认证")
+        response = session.get(AUTH_URL, params=params, headers=headers,
+                               timeout=10, allow_redirects=False)
+    except (OSError, ValueError, requests.RequestException) as exc:
+        # 网络异常原文可能包含带有认证信息的完整 URL。
+        logger.error("请检查校园网路由和认证服务器连接（%s）", type(exc).__name__)
+        return False
+    if response.status_code != 200:
+        logger.error("认证接口返回 HTTP %d", response.status_code)
+        return False
+    if portal_success(response.text):
+        logger.info("Portal 认证成功（result=1）")
+        return True
+    if response.text.lstrip().startswith("<"):
+        logger.error("认证接口返回 HTML，请检查认证页面及地址")
+    else:
+        logger.warning("未收到成功回调，请检查账号、密码、运营商及页面配置")
+    return False
+
+
+def self_test():
+    params = build_params("10.0.100.107", "demo", "abc", "telecom", "Test", 1234)
+    fields = dict(params)
+    return (
+        len(params) == 27 and fields["callback"] == "7c6a2928282b"
+        and fields["user_account"] == "545c5d6b425f4e6c7a285a28424f6074412a216c"
+        and fields["user_password"] == "414f5272"
+        and fields["terminal_type"] == "2a" and fields["mac_type"] == "29"
+        and portal_success('dr1003({"result":1})')
+        and portal_success('dr1003({"result":"1"})')
+        and not portal_success('dr1003({"result":10})')
+        and not portal_success("<html>error</html>")
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--self-test", action="store_true", help="仅用虚拟数据自检")
+    mode.add_argument("--login", action="store_true", help="只提交一次认证并检查外网")
+    args = parser.parse_args()
+    if args.self_test:
+        passed = self_test()
+        print("离线自检通过，未发出网络请求。" if passed else "离线自检失败。")
+        return int(not passed)
+    if not USERNAME or not PASSWORD or any(c in USERNAME for c in ",@"):
+        parser.error("请填写账号和密码，账号不含前缀和运营商后缀")
     if OPERATOR not in ("cmcc", "telecom", "unicom"):
-        logger.error('运营商配置无效，请将 OPERATOR 设置为 "cmcc"、"telecom" 或 "unicom"')
-        return False
-
-    local_ip = get_local_ip()
-    if not local_ip:
-        return False
-
-    params = {
-        "c": "Portal",
-        "a": "login",
-        "callback": "dr1003",
-        "login_method": "1",
-        "user_account": f",1,{USERNAME}@{OPERATOR}",
-        "user_password": PASSWORD,
-        "wlan_user_ip": local_ip,
-        "wlan_user_ipv6": "",
-        "wlan_user_mac": "000000000000",
-        "wlan_ac_ip": "",
-        "wlan_ac_name": "",
-        "jsVersion": "3.3.3",
-        "v": str(int(time.time() * 1000) % 10000),
-    }
-
-    headers = {
-        "User-Agent": MOBILE_UA,
-        "Referer": "http://192.168.200.2/",
-        "Connection": "keep-alive"
-    }
-
-    try:
-        resp = requests.get(AUTH_URL, params=params, headers=headers, timeout=10)
-        body = resp.text
-
-        match = re.search(r'dr1003\((.+?)\)', body)
-        if match:
-            data = json.loads(match.group(1))
-            result_code = data.get("result")
-            msg_text = str(data.get("msg", ""))
-
-            if result_code == 1 or "成功" in msg_text or "已登录" in msg_text:
-                logger.info(f"✅ 认证通过! | 状态码: {result_code} | 提示: {msg_text} | IP: {local_ip}")
-                return True
-
-            if result_code == 0 and not msg_text:
-                logger.debug(f"💚 账号已在线，无需重复认证 | IP: {local_ip}")
-                return True
-
-            logger.error(f"❌ 认证被拒: {msg_text} (状态码: {result_code})")
-            return False
-        else:
-            logger.error(f"❌ 服务器响应格式异常: {body[:300]}")
-            return False
-
-    except Exception as e:
-        logger.error(f"❌ 网络请求错误: {e}")
-        return False
-
-
-def keep_alive_loop():
-    """智能保活主循环（带本地状态标记，避免已在线时频繁无效请求）"""
-    logger.info("🚀 Dr.COM 手机端自动认证守护进程已启动...")
-    is_online = authenticate()
-
-    while True:
-        try:
-            net_ok = check_internet()
-
-            if net_ok:
-                if is_online:
-                    logger.debug("💚 外网正常且已认证，静默保活中...")
-                else:
-                    is_online = authenticate()
+        parser.error("运营商请填写 cmcc、telecom 或 unicom")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    with requests.Session() as session:
+        session.trust_env = False
+        if args.login:
+            success = authenticate(session)
+            time.sleep(2)
+            reachable = online(session)
+            logger.info("外网检测通过" if reachable else "外网检测未通过")
+            return int(not success)
+        logger.info("手机端外网检测已启动，按 Ctrl+C 退出")
+        while True:
+            if online(session):
                 time.sleep(KEEP_ALIVE_INTERVAL)
-            else:
-                if is_online:
-                    logger.warning("⚠️ 外网断开，重置认证状态")
-                    is_online = False
-                logger.warning("🔄 正在尝试重新认证...")
-                is_online = authenticate()
-                time.sleep(RETRY_INTERVAL)
-
-        except KeyboardInterrupt:
-            logger.info("🛑 用户手动中断，脚本已安全退出。")
-            sys.exit(0)
-        except Exception as e:
-            logger.error(f"💥 守护进程发生未知异常: {e}")
-            time.sleep(RETRY_INTERVAL)
+                continue
+            logger.warning("外网检测未通过，尝试认证")
+            success = authenticate(session)
+            time.sleep(KEEP_ALIVE_INTERVAL if success else RETRY_INTERVAL)
 
 
 if __name__ == "__main__":
-    keep_alive_loop()
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("已停止。")
