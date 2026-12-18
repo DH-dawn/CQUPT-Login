@@ -90,35 +90,30 @@ Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14
 
 ## 在脚本中如何替换
 
-### Python：电脑测试脚本
+打开 [src/login.py](../src/login.py) 或 [src/cqupt_login.sh](../src/cqupt_login.sh)。先通过 `DEVICE` 选择设备，再按需替换对应的 UA。两个 UA 变量可分别保存自己的浏览器信息，以后只改 `DEVICE` 就能切换。
 
-在 `src/pc/login.py` 中，替换 `PC_UA` 的整个字符串，保留变量名：
+| 认证类型 | Python 配置 | Shell 配置 | 修改哪一项 |
+| --- | --- | --- | --- |
+| 电脑端 | `DEVICE = "pc"` | `DEVICE='pc'` | `PC_UA` |
+| 手机端 | `DEVICE = "mobile"` | `DEVICE='mobile'` | `MOBILE_UA` |
+
+例如，使用手机端认证时，在 Python 配置区填写以下两项。
 
 ```python
-PC_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
-```
-
-在 `src/mobile/login.py` 中，替换 `MOBILE_UA` 的整个字符串：
-
-```python
+DEVICE = "mobile"
 MOBILE_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
 ```
 
-两份 Python 脚本都在电脑上运行。`mobile` 同时采用手机端请求头和固定前缀 `1`，`pc` 固定使用前缀 `0`；更换 UA 不会改变拼接前缀。切换认证设备类型时，请使用对应目录的脚本。
-
-### Shell：手机端请求头版本
-
-在 `src/mobile/cqupt_login.sh` 顶部替换 `MOBILE_UA`。当前 curl 和 wget 分支都引用这个变量，因此改一处即可：
+在 Shell 中同步这两项。等号两边不留空格。
 
 ```sh
+DEVICE='mobile'
 MOBILE_UA="Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
 ```
 
-### Shell 电脑端
+两份脚本都会将已选的 UA 用于 HTTP 请求头与 `user_agent` 参数。Shell 的 curl 和 wget 使用同一配置。账号前缀、`terminal_type`、`mac_type` 由 `DEVICE` 决定，单独编辑 UA 不会改变这三个字段。
 
-在 [电脑端脚本](../src/pc/cqupt_login.sh) 配置区替换 `PC_UA`。两份 Shell 脚本都会把各自的 UA 同时用于 curl、wget 和编码前的 `user_agent` 参数。Python 也使用同样的规则。
-
-四份脚本的 Referer 均为 `http://192.168.200.2/`。认证接口使用 803 端口，Referer 保留认证首页地址。
+两份脚本的 Referer 均为 `http://192.168.200.2/`。认证接口使用 803 端口，Referer 保留认证首页地址。
 
 ## 获取自己的真实认证请求
 

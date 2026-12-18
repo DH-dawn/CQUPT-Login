@@ -12,14 +12,18 @@
 2. 选定电脑端或手机端，把自己的账号、密码和运营商填入新脚本。旧版的 `801` 端口、请求路径和参数格式都已变化，请勿直接沿用旧请求。
 3. 先离线自检，再接入校园网手动认证。浏览器能访问外网后，恢复一条计划任务。原来使用 `/root/cqupt_login.sh` 的任务无需改路径。
 
-## 选择脚本
+## 选择认证设备
 
-| 认证类型 | 电脑测试 | 路由器部署 | 账号前缀 | terminal_type | mac_type |
+电脑测试使用 [src/login.py](src/login.py)，路由器部署使用 [src/cqupt_login.sh](src/cqupt_login.sh)。两份脚本都支持电脑端和手机端认证。只需在所用脚本的配置区设置 `DEVICE`，其他设备参数会自动匹配。
+
+| DEVICE | 认证类型 | 账号前缀 | terminal_type | mac_type | 使用的 UA |
 | --- | --- | --- | --- | --- | --- |
-| 电脑端 | [pc/login.py](src/pc/login.py) | [pc/cqupt_login.sh](src/pc/cqupt_login.sh) | `,0,` | 1 | 0 |
-| 手机端 | [mobile/login.py](src/mobile/login.py) | [mobile/cqupt_login.sh](src/mobile/cqupt_login.sh) | `,1,` | 2 | 1 |
+| `pc`（默认） | 电脑端 | `,0,` | 1 | 0 | `PC_UA` |
+| `mobile` | 手机端 | `,1,` | 2 | 1 | `MOBILE_UA` |
 
-`pc` 和 `mobile` 指认证请求中的终端类型。两份 Python 都可以在电脑上运行。路由器只需上传对应目录中的单个 `cqupt_login.sh`，不需要 Python 或项目的其他文件。脚本负责恢复认证状态，Wi-Fi 或 WAN 断开时需先恢复网络连接。
+`DEVICE` 只接受小写的 `pc` 或 `mobile`。从电脑测试迁移到路由器时，请把设备类型、账号信息和对应的 UA 同步到 Shell 配置区。更改设备后保存并重新运行脚本，路由器上的 cron 路径无需调整。
+
+脚本负责恢复认证状态，Wi-Fi 或 WAN 断开时需先恢复网络连接。
 
 ### 账号拼接规则
 
@@ -29,7 +33,7 @@
 | 电信 | `telecom` | `,0,账号@telecom` | `,1,账号@telecom` |
 | 联通 | `unicom` | `,0,账号@unicom` | `,1,账号@unicom` |
 
-`USERNAME` 只填账号本身，保留开头的零。四份脚本默认选择电信，使用其他运营商请修改 `OPERATOR`。三个选项均已纳入离线测试，实际可用性取决于账号与学校配置。
+`USERNAME` 只填账号本身，保留开头的零。两份脚本默认选择电信，使用其他运营商请修改 `OPERATOR`。三个选项均已纳入离线测试，实际可用性取决于账号与学校配置。
 
 ### 请求头与认证参数
 
@@ -45,8 +49,7 @@ v3.0 向 `http://192.168.200.2:803/eportal/portal/login` 发送 GET 请求。账
 
 ```powershell
 python -m pip install -r requirements.txt
-python src/pc/login.py --self-test
-python src/mobile/login.py --self-test
+python src/login.py --self-test
 ```
 
 `--self-test` 仅使用内置虚拟数据，不连接外网或认证服务器。在准备实测的副本顶部填写配置。
@@ -56,19 +59,21 @@ USERNAME = "你的账号"
 PASSWORD = "你的密码"
 # 运营商选择：移动填 cmcc，电信填 telecom，联通填 unicom
 OPERATOR = "telecom"
+# 认证设备：电脑端填 pc，手机端填 mobile
+DEVICE = "pc"
 ```
 
-接入校园网后，只运行所选版本。以下用电脑端举例，测试手机端时改用 `src/mobile/login.py`。
+测试手机端时改为 `DEVICE = "mobile"`。接入校园网后，执行一次认证。
 
 ```powershell
-python src/pc/login.py --login
+python src/login.py --login
 ```
 
 `--login` 会提交一次认证并检查外网，退出码按 Portal 认证结果决定。省略参数时持续检测，正常间隔 60 秒，认证失败后默认等待 5 秒。使用 `KEEP_ALIVE_INTERVAL` 和 `RETRY_INTERVAL` 调整间隔。按 Ctrl+C 停止，日志输出到终端。
 
 ## 路由器部署
 
-### 1. 选择并配置一份 Shell 脚本
+### 1. 配置 src/cqupt_login.sh
 
 固件需提供 `/bin/sh`、`ip route get`、awk、grep、sed、head、tail、tee、wc 等常用命令。优先使用 curl，缺少时使用支持 `-U`、`-T`、`--header` 的 wget。无需额外安装 base64 或 xxd。
 
@@ -77,16 +82,18 @@ USERNAME='你的账号'
 PASSWORD='你的密码'
 # 运营商选择：移动填 cmcc，电信填 telecom，联通填 unicom
 OPERATOR='telecom'
+# 认证设备：电脑端填 pc，手机端填 mobile
+DEVICE='pc'
 ```
 
 等号两侧不要加空格。请保留单引号，密码中有英文单引号时可参考 `PASSWORD='abc'\''def'`，它表示 `abc'def`。不要在字段中插入换行。
 
 ### 2. 上传到路由器
 
-在电脑上进入项目根目录，把示例中的 `192.168.1.1` 改成路由器管理地址。以下上传手机端，电脑端将 `mobile` 换为 `pc`。
+在电脑上进入项目根目录，把示例中的 `192.168.1.1` 改成路由器管理地址。两种认证方式都上传同一份 Shell 脚本。
 
 ```sh
-scp -O src/mobile/cqupt_login.sh root@192.168.1.1:/root/cqupt_login.sh
+scp -O src/cqupt_login.sh root@192.168.1.1:/root/cqupt_login.sh
 ssh root@192.168.1.1
 ```
 
@@ -125,7 +132,7 @@ sh -n /root/cqupt_login.sh
 crontab -l
 ```
 
-脚本每次运行只检查一轮。外网可用时静默退出，检测失败时尝试认证。两份 Shell 共用 `/tmp/cqupt_login.v3.lock` 目录，避免重复执行。请勿同时运行两份。v3.0 不再读取旧的 `/tmp/cqupt_authed` 文件。
+脚本每次运行只检查一轮。外网可用时静默退出，检测失败时尝试认证。脚本使用 `/tmp/cqupt_login.v3.lock` 目录，避免重复执行。v3.0 不再读取旧的 `/tmp/cqupt_authed` 文件。
 
 ## 查看日志
 

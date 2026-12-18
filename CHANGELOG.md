@@ -2,8 +2,8 @@
 
 ## 这次更新
 
-- 电脑端和手机端的 Python、Shell 脚本均适配 Portal 4.5.2，登录地址改为 `:803/eportal/portal/login`。
-- 按设备区分账号前缀、terminal_type、mac_type 和 UA，保留移动、电信、联通选项。请求头和查询参数使用同一份 UA。
+- [Python](src/login.py) 和 [Shell](src/cqupt_login.sh) 各保留一份，均适配 Portal 4.5.2，登录地址改为 `:803/eportal/portal/login`。
+- 配置区加入 `DEVICE`。填写 `pc`（默认）或 `mobile` 即可切换账号前缀、terminal_type、mac_type 和 UA，保留移动、电信、联通选项。请求头和查询参数使用同一份 UA。
 - 增加 `--self-test` 离线检查和 `--login` 单次认证。Python 默认持续检测，Shell 由 cron 定时调度。
 - 外网检测核对响应正文。认证成功要求明确的 result 值，避免将 HTML 错误页识别为登录成功。
 - 默认凭据留空。日志不再保存完整响应，路由器端限制日志大小并保留上一份记录。

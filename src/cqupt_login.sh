@@ -1,5 +1,5 @@
 #!/bin/sh
-# CQUPT-Login 3.0 · 手机端 · ImmortalWrt / OpenWrt
+# CQUPT-Login 3.0 · ImmortalWrt / OpenWrt
 # 每次只运行一次。先手动测试，确认成功后再添加每分钟一次的计划任务。
 # 离线自检：sh /root/cqupt_login.sh --self-test
 
@@ -8,8 +8,11 @@ USERNAME=''     # 只填账号，不加前缀或运营商后缀
 PASSWORD=''     # 填自己的密码，保留单引号
 # 运营商选择：移动填 cmcc，电信填 telecom，联通填 unicom
 OPERATOR='telecom'
+# 认证设备：电脑端填 pc，手机端填 mobile，自动匹配账号前缀、终端参数和 UA
+DEVICE='pc'
+PC_UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0"
 MOBILE_UA="Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
-# 以下两项取自 两端的 4.5.2 认证页面，学校更新页面后可能需要同步调整。
+# 以下两项取自两端的 4.5.2 认证页面，学校更新页面后可能需要同步调整。
 PROGRAM_INDEX='Tvt7Vv1796660704'
 PAGE_INDEX='KnmIJs1796660758'
 # ================================================
@@ -36,10 +39,32 @@ fail() {
     exit 1
 }
 
+select_device() {
+    case "$1" in
+        pc)
+            LABEL=电脑端
+            PREFIX=0
+            TERMINAL_TYPE=1
+            MAC_TYPE=0
+            UA=$PC_UA
+            ;;
+        mobile)
+            LABEL=手机端
+            PREFIX=1
+            TERMINAL_TYPE=2
+            MAC_TYPE=1
+            UA=$MOBILE_UA
+            ;;
+        *) printf '%s\n' 'DEVICE 只能填写 pc 或 mobile' >&2; return 1 ;;
+    esac
+}
+
 # 一次 awk 处理所有字段，兼容没有 base64、xxd 或 awk xor() 的固件。
 # 账号、密码从标准输入读取。不要开启 sh -x 或打印完整请求。
 build_query() {
-    printf '%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" | awk '
+    # 参数依次为裸账号、密码、运营商、出口 IP 和 v。
+    printf '%s\n' ",$PREFIX,$1@$3" "$2" "$4" "$UA" "$PROGRAM_INDEX" "$PAGE_INDEX" "$5" |
+        awk -v terminal="$TERMINAL_TYPE" -v mac="$MAC_TYPE" '
     function bxor(a,b,    n,p) {
         n=0
         for (p=1; a || b; p*=2) {
@@ -78,8 +103,8 @@ build_query() {
         printf "&user_account=%s&user_password=%s",enc(b64(a[1])),enc(b64(a[2]))
         printf "&wlan_user_ip=%s&wlan_user_ipv6=&wlan_user_mac=%s",enc(ip),enc("000000000000")
         printf "&wlan_vlan_id=%s&wlan_ac_ip=&wlan_ac_name=&authex_enable=",enc("0")
-        printf "&jsVersion=%s&uuid=&terminal_type=%s&lang=%s",enc("4.5.2"),enc("2"),enc("zh-cn")
-        printf "&user_agent=%s&enable_r3=%s&mac_type=%s&rcn=",enc(a[4]),enc("0"),enc("1")
+        printf "&jsVersion=%s&uuid=&terminal_type=%s&lang=%s",enc("4.5.2"),enc(terminal),enc("zh-cn")
+        printf "&user_agent=%s&enable_r3=%s&mac_type=%s&rcn=",enc(a[4]),enc("0"),enc(mac)
         printf "&operate=%s&business_type=%s",enc("portal_login"),enc("1")
         printf "&program_index=%s&page_index=%s&encrypt=1&v=%s&lang=zh\n",enc(a[5]),enc(a[6]),a[7]
     }'
@@ -90,12 +115,21 @@ portal_success() {
     printf '%s\n' "$1" | grep -Eq '^[[:space:]]*dr1003\([[:space:]]*\{[[:space:]]*([^{}]*,[[:space:]]*)?"result"[[:space:]]*:[[:space:]]*("1"|1)[[:space:]]*(,[^{}]*)?\}[[:space:]]*\)[[:space:]]*;?[[:space:]]*$'
 }
 
-if [ "${1:-}" = --self-test ]; then
-    sample=$(build_query ',1,demo@telecom' 'abc' '10.0.100.107' 'Test' 'demo' 'demo' 1234) || exit 1
+check_sample() {
+    select_device "$1" || return 1
+    sample=$(build_query demo abc telecom 10.0.100.107 1234) || return 1
     case "$sample" in
-        callback=7c6a2928282b\&login_method=29\&is_base64encode=29'&user_account=545c5d6b425f4e6c7a285a28424f6074412a216c&user_password=414f5272&'*'&jsVersion=2c362d362a&uuid=&terminal_type=2a&'*'&mac_type=29&'*) ;;
-        *) echo '自检失败：参数编码异常'; exit 1 ;;
+        "callback=7c6a2928282b&login_method=29&is_base64encode=29&user_account=$2&user_password=414f5272&"*\
+"&jsVersion=2c362d362a&uuid=&terminal_type=$3&"*\
+"&mac_type=$4&"*) return 0 ;;
+        *) echo "自检失败：$1 参数编码异常"; return 1 ;;
     esac
+}
+
+select_device "$DEVICE" || exit 2
+if [ "${1:-}" = --self-test ]; then
+    check_sample pc 545c596b425f4e6c7a285a28424f6074412a216c 29 28 || exit 1
+    check_sample mobile 545c5d6b425f4e6c7a285a28424f6074412a216c 2a 29 || exit 1
     if portal_success 'dr1003({"result":1,"msg":"OK"})' &&
        portal_success 'dr1003({"result":"1"})' &&
        ! portal_success 'dr1003({"result":10})' &&
@@ -161,20 +195,20 @@ case "$IP" in
     ''|0.*|127.*|*[!0-9.]*) fail '无法获得校园网出口 IPv4，请检查 WAN 和 ip route get 192.168.200.2。' ;;
 esac
 V=$(( ($(date +%s) + $$) % 9990 + 10 ))
-QUERY=$(build_query ",1,${USERNAME}@${OPERATOR}" "$PASSWORD" "$IP" "$MOBILE_UA" "$PROGRAM_INDEX" "$PAGE_INDEX" "$V") ||
+QUERY=$(build_query "$USERNAME" "$PASSWORD" "$OPERATOR" "$IP" "$V") ||
     fail '参数生成失败，请检查配置是否含换行，并运行 --self-test。'
 
-log "正在发起手机端认证（$CLIENT，端口 803）"
+log "正在发起${LABEL}认证（$CLIENT，端口 803）"
 if [ "$CLIENT" = curl ]; then
     # URL 从标准输入送入 curl，不把认证参数放入 curl 命令行。
     result=$(printf 'url = "%s/login?%s"\n' "$PORTAL" "$QUERY" |
-        curl -q -s -m 10 -A "$MOBILE_UA" -e "$REFERER" -H 'Accept-Encoding: identity' \
+        curl -q -s -m 10 -A "$UA" -e "$REFERER" -H 'Accept-Encoding: identity' \
              -w '\n%{http_code}' -K - 2>/dev/null) || fail "curl 请求失败，退出码 $?。"
     code=$(printf '%s\n' "$result" | tail -n 1)
     [ "$code" = 200 ] || fail "认证接口返回 HTTP $code。"
     RESP=${result%$code}
 else
-    RESP=$(wget -q -T 10 -O - -U "$MOBILE_UA" --header="Referer: $REFERER" \
+    RESP=$(wget -q -T 10 -O - -U "$UA" --header="Referer: $REFERER" \
         --header='Accept-Encoding: identity' "$PORTAL/login?$QUERY" 2>/dev/null) ||
         fail "wget 请求失败，退出码 $?。"
 fi
