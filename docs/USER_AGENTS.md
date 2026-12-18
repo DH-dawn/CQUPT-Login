@@ -15,7 +15,7 @@
 
 复制 UA 时，请从浏览器的 **请求标头** 中复制 `User-Agent` 的值。不要复制 URL 中的十六进制 `user_agent`，脚本会自动完成编码。[完整请求对照](../CHANGELOG.md#请求参数对照)列出了其他参数。
 
-下方的浏览器字符串用于展示格式，未逐台验证校园网认证结果。小米 6、10 的条目为构造样例，小米 17、OPPO A5 使用通用 Android 格式，iPhone 样例来自 WebKit 公布的浏览器格式。
+下方的浏览器字符串用于展示格式，未逐台验证校园网认证结果。小米 6 是两份脚本的手机端默认示例，小米 10 为构造样例，小米 17、OPPO A5 使用通用 Android 格式，iPhone 样例来自 WebKit 公布的浏览器格式。
 
 ## 先了解 UA 中的设备信息
 
@@ -27,17 +27,17 @@
 
 ## 手机端参考
 
-### 小米 6：带机型字段的构造样例
+### 小米 6（Python 和 Shell 的手机端默认示例）
 
-以下 Android / Chrome 版本仅用于演示旧式 UA 的组成，没有本次实机抓包验证：
+将 `DEVICE` 设为 `mobile` 后，两份脚本默认使用以下 `MOBILE_UA`。如果在 Python 中更换了 UA，部署时请将同一值同步到 Shell。
 
 ```text
-Mozilla/5.0 (Linux; Android 9; MI 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Mobile Safari/537.36
+Mozilla/5.0 (Linux; Android 9; zh-cn; MI 6 Build/PKQ1.190118.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216
 ```
 
 ### 小米 10：带机型字段的构造样例
 
-以下也是构造样例，不代表所有小米 10 系统或浏览器版本：
+以下为构造样例，不代表所有小米 10 系统或浏览器版本：
 
 ```text
 Mozilla/5.0 (Linux; Android 10; Mi 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Mobile Safari/537.36
@@ -57,14 +57,6 @@ Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome
 
 ```text
 Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1
-```
-
-### 小米 8（Shell 默认示例）
-
-Shell 的 `MOBILE_UA` 使用下方的小米 8 示例。Python 的默认值含小米 6 机型字段。若要在路由器上复现电脑测试时的请求，请将验证过的 UA 原样同步到 Shell。
-
-```text
-Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216
 ```
 
 ## 电脑端参考
@@ -108,7 +100,7 @@ Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14
 | 电脑端 | `DEVICE = "pc"` | `DEVICE='pc'` | `PC_UA` |
 | 手机端 | `DEVICE = "mobile"` | `DEVICE='mobile'` | `MOBILE_UA` |
 
-例如，使用手机端认证时，在 Python 配置区填写以下两项。
+使用默认的小米 6 示例时，只需将 `DEVICE` 设为 `mobile`。以下展示如何自定义为通用 Android 浏览器 UA。先在 Python 配置区修改这两项。
 
 ```python
 DEVICE = "mobile"

@@ -11,7 +11,7 @@ OPERATOR='telecom'
 # 认证设备：电脑端填 pc，手机端填 mobile，自动匹配账号前缀、终端参数和 UA
 DEVICE='pc'
 PC_UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0"
-MOBILE_UA="Mozilla/5.0 (Linux; Android 10; zh-cn; MI 8 Build/QKQ1.190828.002) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
+MOBILE_UA="Mozilla/5.0 (Linux; Android 9; zh-cn; MI 6 Build/PKQ1.190118.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.168 Mobile Safari/537.36 XiaoMi/MiuiBrowser/17.5.40216"
 # 以下两项取自两端的 4.5.2 认证页面，学校更新页面后可能需要同步调整。
 PROGRAM_INDEX='Tvt7Vv1796660704'
 PAGE_INDEX='KnmIJs1796660758'

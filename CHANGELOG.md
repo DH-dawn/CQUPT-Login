@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 设备选择 | 根据 `src/pc/` 或 `src/mobile/` 目录选择脚本 | 两份脚本都通过 `DEVICE` 选择 `pc` 或 `mobile` |
 | 账号与运营商 | 在各份脚本中分别填写，各脚本默认运营商不同 | 账号密码默认留空，设备默认 `pc`，运营商默认 `telecom`。保留 `cmcc`、`telecom`、`unicom` |
-| UA 配置 | 电脑端 Shell 的 curl 和 wget 使用不同 UA | `PC_UA` 和 `MOBILE_UA` 分开保存。脚本用选中的 UA 填充请求头和查询参数 |
+| UA 配置 | 电脑端 Shell 的 curl 和 wget 使用不同 UA | Python 和 Shell 的 `MOBILE_UA` 统一使用小米 6 示例。脚本根据 `DEVICE` 选择对应的 UA，用于请求头和查询参数 |
 | 运行方式 | Python 启动即认证，Shell 参考本地在线状态 | 默认先检查外网，增加 `--self-test` 离线自检和 `--login` 单次认证 |
 
 `DEVICE` 只决定设备信息。`OPERATOR` 只决定账号中 `@` 后的运营商后缀。两者可以独立选择，具体组合见 [账号拼接规则](README.md#账号拼接规则)。

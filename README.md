@@ -62,7 +62,7 @@
 
 ### 请求头与认证参数
 
-请尽量使用自己设备成功登录时的 User-Agent。电脑端修改 `PC_UA`，手机端修改 `MOBILE_UA`。每份脚本从同一个变量生成 HTTP 请求头和 `user_agent` 参数。手机端 Python 保留小米 6 示例，Shell 保留小米 8 示例，部署时可同步为同一个已验证的值。详见[设备 UA 与替换方法](docs/USER_AGENTS.md)。
+请尽量使用自己设备成功登录时的 User-Agent。电脑端修改 `PC_UA`，手机端修改 `MOBILE_UA`。每份脚本从同一个变量生成 HTTP 请求头和 `user_agent` 参数。Python 和 Shell 的手机端默认 UA 均为小米 6 示例。详见[设备 UA 与替换方法](docs/USER_AGENTS.md)。
 
 `PROGRAM_INDEX` 和 `PAGE_INDEX` 使用两次成功抓包中相同的页面标识，脚本不会自动刷新它们。学校更新登录页面后，如持续出现认证异常，请核对当前页面的配置。
 
