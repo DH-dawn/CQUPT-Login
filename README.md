@@ -1,6 +1,6 @@
 # CQUPT-Login v3.0
 
-重庆邮电大学校园网认证脚本。用 [Python](src/login.py) 在电脑上测试，用 [Shell](src/cqupt_login.sh) 在 ImmortalWrt / OpenWrt 路由器上定时检查外网、按需重新认证。路由器只需上传一个脚本，无需安装 Python 或常驻运行 Python 进程。
+重庆邮电大学校园网认证脚本。用 [Python](src/login.py) 在电脑上测试，用 [Shell](src/cqupt_login.sh) 在 ImmortalWrt / OpenWrt 路由器上定时检查外网、按需重新认证。路由器只需上传一个脚本，无需再安装 Python 或常驻运行 Python 进程。
 
 > 本项目仅供学习和技术交流，请在授权的校园网环境使用并阅读[免责声明](#免责声明)。新版请求依据电脑端和手机端的浏览器成功抓包实现。脚本已通过离线测试，尚未在校园网实测。
 
